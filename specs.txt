@@ -1,0 +1,54 @@
+Please create a GUI Python program with TkInter to display the creation of magic squares. 
+
+Use a list of fonts that the program can choose depending on what is installed in the OS it's being run on, as in the Sudoku program. It should run on Windows, Mac or Linux. Everything will be done in the same font. Use a good legible font size, like 10pt, unless as indicated below.
+
+Each of the windows for the program below will have the title bar label text "Magic Squares".
+
+It will start with one small window with two drop-down options, to the right of labels, one below the other.
+
+The first drop-down option has the label text "Number of rows and columns" and a drop-down for selecting an odd number between 3 and 19, default 3 on start-up.
+
+The 2nd drop-down option has the next "Number of 10ths of a second between placing numbers" and a drop-down between 0 and 10. Default is 3 10ths of a second on start-up.
+
+The labels should be left-aligned, and the drop-boxes should also be left-aligned and be the same width as each other.
+
+Below that are two buttons, "Fill Magic Square" and "Help".
+
+The first letters of each button are underlined, and activated by Alt+letter on Windows or Linux, or Command+letter on Mac. The "Fill Magic Square" button is the default button, activated by Enter.
+
+The Help button displays the following text in a popup window. It can be in a scrolling area, so that the code doesn't have to worry too much about sizing the window to the text.
+--------------------------------
+
+This program displays the creation of odd number sized magic squares, using a simple standard algorithm. A magic square is an N x N board, with each square filled in with one of the numbers 1 to N squared, with each number used once and only once. 
+
+In addition, the sums of the numbers in each row of the board, and in each column of the board, and the two main diagonals, must all be the same value. (According to Wikipedia, this definition is of a "normal" magic square.)
+
+To use the program, first select your desired choices for \"Number of rows and columns\" in the square, and \"Number of 10ths of a second between placing numbers\". Only odd numbers of rows and columns are offered as options, because the algorithm used by the program and described below only works for odd numbers. (There are ways to create magic squares of any size though, except for 2 x 2.) Then click the \"Fill Magic Square\" button.
+
+Here is the simple pattern the program follows to fill in the numbers from 1 to N squared in order:
+
+- Start with 1 in the centre column of the top row.
+- In general, move one row up and one column to the right to place the next number in order.
+- When the general move is not possible because it would move above the first row (but you are not in the last column), move to the bottom row in the next column to the right, and place the next number.
+- When the general move is not possible because it would move to the right of the last column (but you are not in the top row), move to the first column in the next row above, and place the next number.
+- When you are in the top right position, move to the position below it and place the next number.
+- When you are trying to follow any other rule, but the cell you want to move into is already filled, move down one cell and place the next number.
+------------------------
+
+If possible, use some sort of real bullets and either spacing or other positioning so that wrapped long points above do not wrap back to under the dash or bullet.
+
+The "Fill Magic Square" button opens a new window, displaying a bordered square divided into cells so that there are N columns across and N rows down, where N is the user's selection in the "Number of rows and columns" drop-down. The cells should have room to display a centered number between 1 and N squared, in a reasonable font (no smaller than 8pt). The window must fit on the user's screen and be sized just a bit larger than the square. If the window cannot fit onto the user's screen, give a message about that and don't display it. There is nothing on the window other than the big square containing the cells.
+
+The window should be modal so you have to close it to get back to the first window where you specified the options. 
+
+Before opening the window, calculate how long it will take to fill in the numbers - N squared times the specified number of 10ths of a second between filling in numbers. If that will be over 1 minute, calculate the number of minutes it will take (rounded down to the nearest integer) and give a confirmation messagebox with wording like "With these settings, filling the magic square will take over one minute. Do you want to proceed?" with Yes or No options. If it's over two or more minutes, that would be the wording: "... over two minutes ..." etc.
+
+As soon as the window is displayed, start filling in the numbers from 1 to N squared sequentially, following the bulleted rules in the Help text above. If something goes wrong and there is no valid move that doesn't overwrite an existing filled number, give a message to that effect. 
+
+Pause the specified number of 10ths of a second between each number that is filled in. Make sure that the window can be closed while the filling in of all numbers is being done, in case the user gets fed up of it taking too long. In other words, the window cannot be nonresponsive while it is working.
+
+Once all of the numbers are filled in, check that the magic square rules are satisfied: the sum of the numbers in each row, each column, and both main diagonals are the same. If they are, give a messagebox like "Success: all rows, columns and diagonals add up to the same number, XXX." where "XXX" is that sum. If they do not add up, give a message like "Something went wrong! Not all of the rows, columns and main diagonals add up to the same number!".
+
+The user can then close that messagebox, then close the window, and return to the options specification window, to try it again if they wish, with new settings, or to close that window as well.
+
+The window showing the magic square being created can also be closed, either while it is working, or once it is done and the messagebox has been displayed, by pressing ESC.
