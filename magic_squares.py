@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sys
 import tkinter as tk
+import random
 from collections.abc import Iterator
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
@@ -40,8 +41,8 @@ TITLE_ALLOWANCE = 90 if sys.platform == "win32" else 150
 
 SIZES = list(range(3, 20, 2))        # the odd numbers 3 to 19, for the number of rows and columns
 DELAYS = list(range(0, 11))          # 0 to 10 tenths of a second between numbers
-DEFAULT_SIZE = 3
-DEFAULT_DELAY = 3
+DEFAULT_SIZE = 5
+DEFAULT_DELAY = 1
 
 NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
                 "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
@@ -49,7 +50,7 @@ NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "
 
 HELP_INTRO = [
 	"This program displays the creation of odd number sized magic squares, using a simple standard algorithm. "
-	"A magic square is an N x N board, with each square filled in with one of the numbers 1 to N squared, with each "
+	"A magic square is an N × N board, with each square filled in with one of the numbers 1 to N², with each "
 	"number used once and only once.",
 	"In addition, the sums of the numbers in each row of the board, and in each "
 	"column of the board, and the two main diagonals, must all be the same value. (According to Wikipedia, this "
@@ -58,7 +59,9 @@ HELP_INTRO = [
 	"\"Number of 10ths of a second between placing numbers\". Only odd numbers of rows and columns are offered as "
 	"options, because the algorithm used by the program and described below only works for odd numbers. (There are "
 	"ways to create magic squares of any size though, except for 2 x 2.) Then click the \"Fill Magic Square\" button.",
-	"Here is the simple pattern the program follows to fill in the numbers from 1 to N squared in order:",
+	"Here is one simple pattern the program can follow to fill in the numbers from 1 to N² in order. "
+	"In practice, the program randomly chooses one of several variants of this pattern each time it fills a square, "
+	"which can be reflections or rotations of the pattern below, but the basic idea is the same.",
 ]
 HELP_BULLETS = [
 	"Start with 1 in the centre column of the top row.",
@@ -152,17 +155,17 @@ class NoValidMove(Exception):
 		self.number = number
 
 
-def next_position(grid: list[list[int]], row: int, col: int) -> tuple[int, int] | None:
+def next_position(grid: list[list[int]], variant: dict[str, int], row: int, col: int) -> tuple[int, int] | None:
 	"""Where the next number goes, following the rules in the help text, when the last one was put at row, col
 	(rows and columns number from 0, and grid holds 0 in each square not filled yet). None if there's no valid place."""
 	n = len(grid)
-	if row == 0 and col == n - 1:
-		new_row, new_col = row + 1, col                 # in the top right position: the position below it
+	if (row + variant["moveRow"]) in (-1, n) and (col + variant["moveCol"]) in (-1, n):  # in a corner that you cannot 
+		new_row, new_col = (row + variant["blockedMoveRow"]), (col + variant["blockedMoveCol"])
 	else:
-		new_row, new_col = (row - 1) % n, (col + 1) % n     # up and right, wrapping round the edges (but not the corner)
+		new_row, new_col = (row + variant["moveRow"]) % n, (col + variant["moveCol"]) % n     # wrapping round the edges (but not the corner)
 		if grid[new_row][new_col]:
-			new_row, new_col = row + 1, col             # already filled: down one cell
-	if new_row >= n or grid[new_row][new_col]:
+			new_row, new_col = (row + variant["blockedMoveRow"]), (col + variant["blockedMoveCol"]) # already filled
+	if new_row >= n or new_row < 0 or new_col >= n or new_col < 0 or grid[new_row][new_col]:
 		return None
 	return new_row, new_col
 
@@ -171,10 +174,50 @@ def magic_moves(n: int) -> Iterator[tuple[int, int, int]]:
 	"""The (number, row, column) for each of the numbers from 1 to n squared, in order. Raise NoValidMove if the
 	rules run out of valid places before then."""
 	grid = [[0] * n for _ in range(n)]
-	row, col = 0, n // 2                    # 1 goes in the centre column of the top row
+	variants = [
+		# for startRow and startCol, 0 means itself (it's 0-based!), 1 means N/2 - 1, 
+		# 2 means N - 1. All other values mean themselves.
+
+		# start at top row centre, standard move is up and right
+		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": 1,
+		  "blockedMoveRow": 1, "blockedMoveCol": 0 },
+
+		# start at top row centre, standard move is up and left
+		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": -1, 
+		  "blockedMoveRow": 1, "blockedMoveCol": 0},
+
+		# start at right column, centre row, standard move is down and right
+		{ "startRow": 1, "startCol": 2, "moveRow": 1, "moveCol": 1, 
+	  	  "blockedMoveRow": 0, "blockedMoveCol": -1},
+
+		# start at right column, centre row, standard move is up and right
+		{ "startRow": 1, "startCol": 2, "moveRow": -1, "moveCol": 1, 
+		  "blockedMoveRow": 0, "blockedMoveCol": -1},
+
+		# start at bottom row, center column, standard move is down and left
+		{ "startRow": 2, "startCol": 1, "moveRow": 1, "moveCol": -1, 
+		  "blockedMoveRow": -1, "blockedMoveCol": 0},
+
+		# start at bottom row, center column, standard move is down and right
+		{ "startRow": 2, "startCol": 1, "moveRow": 1, "moveCol": 1, 
+		  "blockedMoveRow": -1, "blockedMoveCol": 0},
+
+		# start at left column, centre row, standard move is up and left
+		{ "startRow": 1, "startCol": 0, "moveRow": -1, "moveCol": -1, 
+		  "blockedMoveRow": 0, "blockedMoveCol": 1},
+
+		# start at left column, centre row, standard move is down and left
+		{ "startRow": 1, "startCol": 0, "moveRow": 1, "moveCol": -1, 
+		  "blockedMoveRow": 0, "blockedMoveCol": 1}
+	]
+	variant = random.choice(variants)
+	row = (variant["startRow"] if variant["startRow"] == 0 else 
+		  n // 2 if variant["startRow"] == 1 else n - 1)
+	col = (variant["startCol"] if variant["startCol"] == 0 else 
+		  n // 2 if variant["startCol"] == 1 else n - 1)
 	for number in range(1, n * n + 1):
 		if number > 1:
-			place = next_position(grid, row, col)
+			place = next_position(grid, variant, row, col)
 			if place is None:
 				raise NoValidMove(number)
 			row, col = place
@@ -247,7 +290,8 @@ def choose_layout(root: tk.Tk, family: str, n: int) -> Layout | None:
 
 
 class FillWindow:
-	"""The modal window that shows the square, and fills it in a number at a time without ever blocking the window."""
+	"""The window that shows the square, and fills it in a number at a time without ever blocking the program. The
+	options window can still be used while it's showing; filling another square replaces it."""
 
 	def __init__(self, app: App, n: int, tenths: int, layout: Layout):
 		self.app = app
@@ -262,7 +306,7 @@ class FillWindow:
 		self.win = win = tk.Toplevel(root)
 		win.title(APP_TITLE)
 		win.resizable(False, False)
-		win.transient(root)
+		# not "transient" (tied to the options window), so that clicking either window brings it to the front
 		self.cell_font = tkfont.Font(root=root, family=app.family, size=points(layout.font_points))
 		self.left = layout.square_left(n)               # where the square starts across the window
 		self.canvas = tk.Canvas(win, width=layout.width, height=layout.height, highlightthickness=0, bg="white")
@@ -284,13 +328,15 @@ class FillWindow:
 			self.canvas.create_line(left, top + i * cell, right, top + i * cell, fill="#808080")
 		self.canvas.create_rectangle(left, top, right, bottom, outline="black", width=2)
 
-	def run(self) -> None:
-		"""Show the window, fill the square in the background, and return when the window has been closed."""
-		self.win.wait_visibility()
-		self.win.grab_set()                              # modal: no using the options window until this is closed
+	def start(self) -> None:
+		"""Start filling the square in the background. This returns straight away, so the options window can be
+		used while it fills."""
 		self.win.focus_set()                             # so the keyboard (Escape) goes to this window
 		self.job = self.win.after(0, self.step)
-		self.win.wait_window()
+
+	def close(self) -> None:
+		if self.win.winfo_exists():
+			self.win.destroy()                          # on_destroy stops the filling if it hasn't finished
 
 	def on_destroy(self, event: tk.Event) -> None:
 		if event.widget is self.win and self.job is not None:
@@ -332,6 +378,7 @@ class App:
 		root.title(APP_TITLE)
 		root.resizable(False, False)
 		self.help_window: tk.Toplevel | None = None
+		self.fill_window: FillWindow | None = None      # the window showing the square, if there's been one
 
 		# everything is in the same font: the first of the preferred ones that's installed
 		families = set(tkfont.families(root))
@@ -423,7 +470,10 @@ class App:
 		warning = long_time_warning(n, tenths)
 		if warning is not None and not messagebox.askyesno(APP_TITLE, warning, parent=self.root):
 			return
-		FillWindow(self, n, tenths, layout).run()
+		if self.fill_window is not None:
+			self.fill_window.close()                    # the new square replaces the old one
+		self.fill_window = FillWindow(self, n, tenths, layout)
+		self.fill_window.start()
 
 	def show_help(self) -> None:
 		if self.help_window is not None and self.help_window.winfo_exists():
