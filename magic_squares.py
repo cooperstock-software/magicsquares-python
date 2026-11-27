@@ -175,8 +175,8 @@ def magic_moves(n: int) -> Iterator[tuple[int, int, int]]:
 	rules run out of valid places before then."""
 	grid = [[0] * n for _ in range(n)]
 	variants = [
-		# for startRow and startCol, 0 means itself (it's 0-based!), 1 means N/2 - 1, 
-		# 2 means N - 1. All other values mean themselves.
+		# for startRow and startCol, 0 means the first row or column (it's 0-based!), 1 means the
+		# middle one (N // 2), 2 means the last one (N - 1). All other values mean themselves.
 
 		# start at top row centre, standard move is up and right
 		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": 1,
