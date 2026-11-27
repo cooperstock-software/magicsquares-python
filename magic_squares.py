@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Magic Squares: a tkinter program that shows an odd-sized magic square being filled in, number by number.
+"""Magic Squares: a tkinter program that shows a magic square being filled in, number by number. It can make
+squares of any size from 3 up: odd sizes, sizes that are multiples of 4, and the other even sizes each have
+their own method.
 
 Run with:  python magic_squares.py
 (tkinter comes with Python on Windows and macOS. On Debian/Ubuntu Linux: sudo apt install python3-tk)
 
 Choose the size of the square and how long to pause between numbers, then click "Fill Magic Square".
-Click "Help" for a description of the method used.
+Click "Help" for a description of the methods used.
 """
 from __future__ import annotations
 
+import random
 import sys
 import tkinter as tk
-import random
+import webbrowser
 from collections.abc import Iterator
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
@@ -30,6 +33,9 @@ WINDOW_MARGIN = 12                   # pixels between the square and the edge of
 OPTIONS_POSITION = (40, 40)          # where the options window goes: pixels from the left and top of the screen
 HELP_GAP = 10                        # pixels between the options window and the help window, to its right
 SCREEN_ALLOWANCE = (40, 120)         # room to leave on a screen for window borders, title bar, taskbar or dock, menu bar
+SWAPPED_COLOUR = "#1f5fbf"           # numbers moved by the second stage of Strachey's method are shown in this colour
+LINK_COLOUR = "#1a56c4"              # links in the help
+STRACHEY_URL = "https://en.wikipedia.org/wiki/Strachey_method_for_magic_squares"
 
 # The window showing the square is made at least wide enough for its title bar to show the whole title. Tk can't
 # find out the title bar's font or the size of its buttons, so the title is measured in this font (as big as or
@@ -39,27 +45,65 @@ SCREEN_ALLOWANCE = (40, 120)         # room to leave on a screen for window bord
 TITLE_FONT_POINTS = 11
 TITLE_ALLOWANCE = 90 if sys.platform == "win32" else 150
 
-SIZES = list(range(3, 20, 2))        # the odd numbers 3 to 19, for the number of rows and columns
+SIZES = list(range(3, 20))           # 3 to 19 rows and columns (there's no 2 x 2 magic square)
 DELAYS = list(range(0, 11))          # 0 to 10 tenths of a second between numbers
-DEFAULT_SIZE = 5
+DEFAULT_SIZE = 4
 DEFAULT_DELAY = 1
 
 NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
                 "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
                 "nineteen", "twenty"]
 
+VARIANTS = [
+		# These are the different ways the program can fill in an odd-numbered size square, all following the 
+		# same basic rules. 
+		# In startRow and startCol, 0 means the first row or column (it's 0-based!), 1 means the
+		# middle one (N // 2), 2 means the last one (N - 1). All other values mean themselves.
+
+		# start at top row centre, standard move is up and right
+		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": 1,
+		  "blockedMoveRow": 1, "blockedMoveCol": 0 },
+
+		# start at top row centre, standard move is up and left
+		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": -1, 
+		  "blockedMoveRow": 1, "blockedMoveCol": 0},
+
+		# start at right column, centre row, standard move is down and right
+		{ "startRow": 1, "startCol": 2, "moveRow": 1, "moveCol": 1, 
+	  	  "blockedMoveRow": 0, "blockedMoveCol": -1},
+
+		# start at right column, centre row, standard move is up and right
+		{ "startRow": 1, "startCol": 2, "moveRow": -1, "moveCol": 1, 
+		  "blockedMoveRow": 0, "blockedMoveCol": -1},
+
+		# start at bottom row, center column, standard move is down and left
+		{ "startRow": 2, "startCol": 1, "moveRow": 1, "moveCol": -1, 
+		  "blockedMoveRow": -1, "blockedMoveCol": 0},
+
+		# start at bottom row, center column, standard move is down and right
+		{ "startRow": 2, "startCol": 1, "moveRow": 1, "moveCol": 1, 
+		  "blockedMoveRow": -1, "blockedMoveCol": 0},
+
+		# start at left column, centre row, standard move is up and left
+		{ "startRow": 1, "startCol": 0, "moveRow": -1, "moveCol": -1, 
+		  "blockedMoveRow": 0, "blockedMoveCol": 1},
+
+		# start at left column, centre row, standard move is down and left
+		{ "startRow": 1, "startCol": 0, "moveRow": 1, "moveCol": -1, 
+		  "blockedMoveRow": 0, "blockedMoveCol": 1}
+	]
 HELP_INTRO = [
-	"This program displays the creation of odd number sized magic squares, using a simple standard algorithm. "
+	"This program displays the creation of magic squares, using simple standard algorithms. "
 	"A magic square is an N × N board, with each square filled in with one of the numbers 1 to N², with each "
 	"number used once and only once.",
 	"In addition, the sums of the numbers in each row of the board, and in each "
 	"column of the board, and the two main diagonals, must all be the same value. (According to Wikipedia, this "
 	"definition is of a \"normal\" magic square.)",
 	"To use the program, first select your desired choices for \"Number of rows and columns\" in the square, and "
-	"\"Number of 10ths of a second between placing numbers\". Only odd numbers of rows and columns are offered as "
-	"options, because the algorithm used by the program and described below only works for odd numbers. (There are "
-	"ways to create magic squares of any size though, except for 2 x 2.) Then click the \"Fill Magic Square\" button.",
-	"Here is one simple pattern the program can follow to fill in the numbers from 1 to N² in order. "
+	"\"Number of 10ths of a second between placing numbers\". Any size from 3 to 19 can be chosen (there is no "
+	"2 × 2 magic square). Then click the \"Fill Magic Square\" button. The program uses a different method for odd "
+	"sizes, for sizes that are multiples of 4, and for the other even sizes, as described below.",
+	"For an odd N, here is one simple pattern the program can follow to fill in the numbers from 1 to N² in order. "
 	"In practice, the program randomly chooses one of several variants of this pattern each time it fills a square, "
 	"which can be reflections or rotations of the pattern below, but the basic idea is the same.",
 ]
@@ -73,6 +117,18 @@ HELP_BULLETS = [
 	"When you are in the top right position, move to the position below it and place the next number.",
 	"When you are trying to follow any other rule, but the cell you want to move into is already filled, move down "
 	"one cell and place the next number.",
+]
+HELP_OUTRO = [
+	"When N is a multiple of 4, the program uses a different method, filling the board one cell at a time, row by "
+	"row. Picture the board split into 4 × 4 blocks, and in each block, mark the cells on its two diagonals. Count "
+	"the cells from 1 to N², left to right along each row, starting at the top. A marked cell gets its own count, "
+	"and every other cell gets N² + 1 minus its count, so 1 swaps with N², 2 with N² − 1, and so on.",
+	# a paragraph can be a list of pieces: plain text, or (text, address) for a link
+	["When N is even but not a multiple of 4 (6, 10, 14 or 18), the program uses ",
+	 ("Strachey's method", STRACHEY_URL),
+	 ", in two stages. First it fills each quarter of the board as a smaller magic square, using the pattern for odd "
+	 "sizes above, one quarter after another. Then it swaps some of the numbers between the top and bottom halves "
+	 "of the board, and shows the numbers it has moved in blue."],
 ]
 
 
@@ -171,50 +227,23 @@ def next_position(grid: list[list[int]], variant: dict[str, int], row: int, col:
 
 
 def magic_moves(n: int) -> Iterator[tuple[int, int, int]]:
-	"""The (number, row, column) for each of the numbers from 1 to n squared, in order. Raise NoValidMove if the
-	rules run out of valid places before then."""
+	"""The (number, row, column) for each cell as the square is filled in, using the method for its size (see the
+	help). A cell can come up more than once: the second stage of Strachey's method puts a different number in
+	cells already filled. Raise NoValidMove if the rules run out of valid places before the square is full."""
+	if n % 2 == 1:
+		return odd_moves(n, random.choice(VARIANTS))
+	if n % 4 == 0:
+		return multiple_of_4_moves(n)
+	return strachey_moves(n)
+
+
+def odd_moves(n: int, variant: dict[str, int]) -> Iterator[tuple[int, int, int]]:
+	"""Fill an odd-sized square with the numbers 1 to n squared, in order, following one variant of the pattern."""
 	grid = [[0] * n for _ in range(n)]
-	variants = [
-		# for startRow and startCol, 0 means the first row or column (it's 0-based!), 1 means the
-		# middle one (N // 2), 2 means the last one (N - 1). All other values mean themselves.
-
-		# start at top row centre, standard move is up and right
-		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": 1,
-		  "blockedMoveRow": 1, "blockedMoveCol": 0 },
-
-		# start at top row centre, standard move is up and left
-		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": -1, 
-		  "blockedMoveRow": 1, "blockedMoveCol": 0},
-
-		# start at right column, centre row, standard move is down and right
-		{ "startRow": 1, "startCol": 2, "moveRow": 1, "moveCol": 1, 
-	  	  "blockedMoveRow": 0, "blockedMoveCol": -1},
-
-		# start at right column, centre row, standard move is up and right
-		{ "startRow": 1, "startCol": 2, "moveRow": -1, "moveCol": 1, 
-		  "blockedMoveRow": 0, "blockedMoveCol": -1},
-
-		# start at bottom row, center column, standard move is down and left
-		{ "startRow": 2, "startCol": 1, "moveRow": 1, "moveCol": -1, 
-		  "blockedMoveRow": -1, "blockedMoveCol": 0},
-
-		# start at bottom row, center column, standard move is down and right
-		{ "startRow": 2, "startCol": 1, "moveRow": 1, "moveCol": 1, 
-		  "blockedMoveRow": -1, "blockedMoveCol": 0},
-
-		# start at left column, centre row, standard move is up and left
-		{ "startRow": 1, "startCol": 0, "moveRow": -1, "moveCol": -1, 
-		  "blockedMoveRow": 0, "blockedMoveCol": 1},
-
-		# start at left column, centre row, standard move is down and left
-		{ "startRow": 1, "startCol": 0, "moveRow": 1, "moveCol": -1, 
-		  "blockedMoveRow": 0, "blockedMoveCol": 1}
-	]
-	variant = random.choice(variants)
-	row = (variant["startRow"] if variant["startRow"] == 0 else 
-		  n // 2 if variant["startRow"] == 1 else n - 1)
-	col = (variant["startCol"] if variant["startCol"] == 0 else 
-		  n // 2 if variant["startCol"] == 1 else n - 1)
+	row = (variant["startRow"] if variant["startRow"] == 0 else
+		n // 2 if variant["startRow"] == 1 else n - 1)
+	col = (variant["startCol"] if variant["startCol"] == 0 else
+		n // 2 if variant["startCol"] == 1 else n - 1)
 	for number in range(1, n * n + 1):
 		if number > 1:
 			place = next_position(grid, variant, row, col)
@@ -223,6 +252,43 @@ def magic_moves(n: int) -> Iterator[tuple[int, int, int]]:
 			row, col = place
 		grid[row][col] = number
 		yield number, row, col
+
+
+def multiple_of_4_moves(n: int) -> Iterator[tuple[int, int, int]]:
+	"""A simple way to fill a square whose size is a multiple of 4: number the cells 1 to n² in reading order,
+	keep that number in the cells on the diagonals of each 4 x 4 block, and give every other cell n² + 1 minus
+	its number. The cells are filled row by row."""
+	for row in range(n):
+		for col in range(n):
+			k = row * n + col + 1
+			if (row % 4 in (0, 3) and col % 4 in (0, 3)) or (row % 4 in (1, 2) and col % 4 in (1, 2)):
+				yield k, row, col
+			else:
+				yield n * n + 1 - k, row, col
+
+
+def strachey_moves(n: int) -> Iterator[tuple[int, int, int]]:
+	"""Strachey's method, for an even size that isn't a multiple of 4 (n = 4k + 2), in two stages.
+	First, each quarter of the board is filled as an odd-sized magic square, all following the same variant of the
+	pattern: the top-left quarter with 1 to h² (h being half of n), then the bottom-right, top-right and
+	bottom-left quarters with the next h² numbers each, so the numbers go in in order.
+	Then some numbers are swapped with the one directly below them in the bottom half: in the leftmost k columns
+	(except that in the middle row of the top-left quarter, the swapped cells are moved one column to the right),
+	and in the rightmost k - 1 columns. Each cell that changes comes up again with its new number."""
+	h = n // 2
+	k = (n - 2) // 4
+	quarter = list(odd_moves(h, random.choice(VARIANTS)))   # worked out in full first, so a NoValidMove comes before any number
+	grid = [[0] * n for _ in range(n)]
+	for i, (top, left) in enumerate(((0, 0), (h, h), (0, h), (h, 0))):
+		for number, row, col in quarter:
+			grid[top + row][left + col] = number + i * h * h
+			yield grid[top + row][left + col], top + row, left + col
+	for row in range(h):
+		left_columns = range(1, k + 1) if row == h // 2 else range(k)
+		for col in [*left_columns, *range(n - k + 1, n)]:
+			grid[row][col], grid[row + h][col] = grid[row + h][col], grid[row][col]
+			yield grid[row][col], row, col
+			yield grid[row + h][col], row + h, col
 
 
 def magic_sum(values: list[list[int]]) -> int | None:
@@ -237,7 +303,10 @@ def magic_sum(values: list[list[int]]) -> int | None:
 
 def long_time_warning(n: int, tenths: int) -> str | None:
 	"""The question to ask before starting a fill that would take over a minute, or None if it won't."""
-	total_tenths = n * n * tenths
+	steps = n * n
+	if n % 4 == 2:
+		steps += 2 * (n // 2) * (2 * ((n - 2) // 4) - 1)    # Strachey's method: two cells change in each swap
+	total_tenths = steps * tenths
 	if total_tenths <= 600:
 		return None
 	minutes = total_tenths // 600                       # rounded down
@@ -299,6 +368,7 @@ class FillWindow:
 		self.delay_ms = tenths * 100
 		self.layout = layout
 		self.values = [[0] * n for _ in range(n)]
+		self.items: dict[tuple[int, int], int] = {}   # the canvas text showing each filled cell's number
 		self.moves = magic_moves(n)
 		self.job: str | None = None                      # the pending timer for placing the next number
 
@@ -344,22 +414,28 @@ class FillWindow:
 			self.job = None
 
 	def step(self) -> None:
-		"""Put the next number in its square, then arrange for the one after that (or the check at the end)."""
+		"""Put the next number in its square (or change the number in it, for a swap), then arrange for the one
+		after that (or the check at the end)."""
 		self.job = None
 		try:
 			number, row, col = next(self.moves)
+		except StopIteration:
+			self.finish()                               # every square is filled
+			return
 		except NoValidMove as e:
 			messagebox.showerror(APP_TITLE, f"Something went wrong! There is no valid move for the number {e.number} "
 			                     "that doesn't overwrite a number already placed.", parent=self.win)
 			return
 		self.values[row][col] = number
-		cell = self.layout.cell
-		self.canvas.create_text(self.left + col * cell + cell / 2, WINDOW_MARGIN + row * cell + cell / 2,
-		                        text=str(number), font=self.cell_font)
-		if number == self.n * self.n:
-			self.finish()
+		item = self.items.get((row, col))
+		if item is not None:
+			self.canvas.itemconfigure(item, text=str(number), fill=SWAPPED_COLOUR)   # a number moved by a swap
 		else:
-			self.job = self.win.after(self.delay_ms, self.step)
+			cell = self.layout.cell
+			self.items[row, col] = self.canvas.create_text(self.left + col * cell + cell / 2,
+			                                               WINDOW_MARGIN + row * cell + cell / 2,
+			                                               text=str(number), font=self.cell_font)
+		self.job = self.win.after(self.delay_ms, self.step)
 
 	def finish(self) -> None:
 		"""All the numbers are in: check that every row, column and main diagonal adds up to the same number."""
@@ -500,6 +576,19 @@ class App:
 			text.insert("end", paragraph + "\n", "paragraph")
 		for bullet in HELP_BULLETS:
 			text.insert("end", "•\t" + bullet + "\n", "bullet")
+		text.tag_configure("link", foreground=LINK_COLOUR, underline=True)
+		text.tag_bind("link", "<Enter>", lambda event: text.configure(cursor="hand2"))
+		text.tag_bind("link", "<Leave>", lambda event: text.configure(cursor="arrow"))
+		for paragraph in HELP_OUTRO:
+			for piece in ([paragraph] if isinstance(paragraph, str) else paragraph):
+				if isinstance(piece, str):
+					text.insert("end", piece, "paragraph")
+				else:
+					label, address = piece
+					tag = f"link-{len(text.tag_names())}"    # each link has its own tag too, to know its address
+					text.tag_bind(tag, "<Button-1>", lambda event, address=address: webbrowser.open(address))
+					text.insert("end", label, ("paragraph", "link", tag))
+			text.insert("end", "\n", "paragraph")
 		text.configure(state="disabled")                # read-only
 		text.focus_set()
 		self.place_help(win)
