@@ -119,10 +119,11 @@ HELP_BULLETS = [
 	"one cell and place the next number.",
 ]
 HELP_OUTRO = [
-	"When N is a multiple of 4, the program uses a different method, filling the board one cell at a time, row by "
-	"row. Picture the board split into 4 × 4 blocks, and in each block, mark the cells on its two diagonals. Count "
-	"the cells from 1 to N², left to right along each row, starting at the top. A marked cell gets its own count, "
-	"and every other cell gets N² + 1 minus its count, so 1 swaps with N², 2 with N² − 1, and so on.",
+	"When N is a multiple of 4, the program uses a different method, in two passes. Picture the board split into "
+	"4 × 4 blocks, and in each block, mark the cells on its two diagonals. First it goes forward through the board, "
+	"left to right along each row starting at the top, counting the cells from 1 to N², and puts the count in each "
+	"marked cell. Then it comes back the other way, right to left along each row starting at the bottom, counting "
+	"the cells from 1 to N² again, and puts the count in each cell that isn't marked.",
 	# a paragraph can be a list of pieces: plain text, or (text, address) for a link
 	["When N is even but not a multiple of 4 (6, 10, 14 or 18), the program uses ",
 	 ("Strachey's method", STRACHEY_URL),
@@ -255,16 +256,21 @@ def odd_moves(n: int, variant: dict[str, int]) -> Iterator[tuple[int, int, int]]
 
 
 def multiple_of_4_moves(n: int) -> Iterator[tuple[int, int, int]]:
-	"""A simple way to fill a square whose size is a multiple of 4: number the cells 1 to n² in reading order,
-	keep that number in the cells on the diagonals of each 4 x 4 block, and give every other cell n² + 1 minus
-	its number. The cells are filled row by row."""
-	for row in range(n):
-		for col in range(n):
-			k = row * n + col + 1
-			if (row % 4 in (0, 3) and col % 4 in (0, 3)) or (row % 4 in (1, 2) and col % 4 in (1, 2)):
-				yield k, row, col
-			else:
-				yield n * n + 1 - k, row, col
+	"""A simple way to fill a square whose size is a multiple of 4, in two passes. The marked cells are the ones on
+	the diagonals of each 4 x 4 block. First go forward through the cells in reading order, counting 1 to n², and
+	put the count in each marked cell. Then come back the other way, from the bottom right, counting 1 to n² again,
+	and put the count in each cell that isn't marked. (So a cell that's k-th in reading order ends up with k if it's
+	marked, and n² + 1 - k if not.)"""
+	def marked(row: int, col: int) -> bool:
+		return (row % 4 in (1, 2)) == (col % 4 in (1, 2))
+	for count in range(1, n * n + 1):                   # forward, from the top left
+		row, col = divmod(count - 1, n)
+		if marked(row, col):
+			yield count, row, col
+	for count in range(1, n * n + 1):                   # back the other way, from the bottom right
+		row, col = divmod(n * n - count, n)
+		if not marked(row, col):
+			yield count, row, col
 
 
 def strachey_moves(n: int) -> Iterator[tuple[int, int, int]]:
