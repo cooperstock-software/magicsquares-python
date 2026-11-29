@@ -123,7 +123,9 @@ HELP_OUTRO = [
 	"4 × 4 blocks, and in each block, mark the cells on its two diagonals. First it goes forward through the board, "
 	"left to right along each row starting at the top, counting the cells from 1 to N², and puts the count in each "
 	"marked cell. Then it comes back the other way, right to left along each row starting at the bottom, counting "
-	"the cells from 1 to N² again, and puts the count in each cell that isn't marked.",
+	"the cells from 1 to N² again, and puts the count in each cell that isn't marked. As with odd sizes, the "
+	"program randomly chooses one of several variants each time: the first pass can start in any corner, and go "
+	"along the rows or down the columns.",
 	# a paragraph can be a list of pieces: plain text, or (text, address) for a link
 	["When N is even but not a multiple of 4 (6, 10, 14 or 18), the program uses ",
 	 ("Strachey's method", STRACHEY_URL),
@@ -260,15 +262,27 @@ def multiple_of_4_moves(n: int) -> Iterator[tuple[int, int, int]]:
 	the diagonals of each 4 x 4 block. First go forward through the cells in reading order, counting 1 to n², and
 	put the count in each marked cell. Then come back the other way, from the bottom right, counting 1 to n² again,
 	and put the count in each cell that isn't marked. (So a cell that's k-th in reading order ends up with k if it's
-	marked, and n² + 1 - k if not.)"""
+	marked, and n² + 1 - k if not.) That's for the first pass starting at the top left and going along the rows;
+	it can start at any corner and go along the rows or down the columns, chosen at random, which gives the 8
+	rotations and reflections of the square."""
 	def marked(row: int, col: int) -> bool:
 		return (row % 4 in (1, 2)) == (col % 4 in (1, 2))
-	for count in range(1, n * n + 1):                   # forward, from the top left
-		row, col = divmod(count - 1, n)
+	# The order the first pass visits the cells in. Choosing whether the rows go down or up, whether the columns go
+	# right or left, and whether to go along the rows or down the columns gives the 8 rotations and reflections.
+	rows = list(range(n))
+	cols = list(range(n))
+	if random.choice((False, True)):
+		rows.reverse()
+	if random.choice((False, True)):
+		cols.reverse()
+	if random.choice((False, True)):
+		order = [(row, col) for col in cols for row in rows]     # down each column in turn
+	else:
+		order = [(row, col) for row in rows for col in cols]     # along each row in turn
+	for count, (row, col) in enumerate(order, start=1):            # forward
 		if marked(row, col):
 			yield count, row, col
-	for count in range(1, n * n + 1):                   # back the other way, from the bottom right
-		row, col = divmod(n * n - count, n)
+	for count, (row, col) in enumerate(reversed(order), start=1):  # back the other way
 		if not marked(row, col):
 			yield count, row, col
 
