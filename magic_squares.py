@@ -3,7 +3,9 @@
 squares of any size from 3 up: odd sizes, sizes that are multiples of 4, and the other even sizes each have
 their own method.
 
-Run with:  python magic_squares.py
+Run with:  python magic_squares.py [nomessages] [novariants]
+  nomessages  don't say so when a square comes out right (other messages are still shown)
+  novariants  always use the standard version of each method, not a random rotation or reflection
 (tkinter comes with Python on Windows and macOS. On Debian/Ubuntu Linux: sudo apt install python3-tk)
 
 Choose the size of the square and how long to pause between numbers, then click "Fill Magic Square".
@@ -11,6 +13,7 @@ Click "Help" for a description of the methods used.
 """
 from __future__ import annotations
 
+import argparse
 import random
 import sys
 import tkinter as tk
@@ -229,15 +232,16 @@ def next_position(grid: list[list[int]], variant: dict[str, int], row: int, col:
 	return new_row, new_col
 
 
-def magic_moves(n: int) -> Iterator[tuple[int, int, int]]:
+def magic_moves(n: int, variants: bool = True) -> Iterator[tuple[int, int, int]]:
 	"""The (number, row, column) for each cell as the square is filled in, using the method for its size (see the
 	help). A cell can come up more than once: the second stage of Strachey's method puts a different number in
-	cells already filled. Raise NoValidMove if the rules run out of valid places before the square is full."""
+	cells already filled. Raise NoValidMove if the rules run out of valid places before the square is full.
+	With variants False, always use the standard version of each method rather than a random rotation or reflection."""
 	if n % 2 == 1:
-		return odd_moves(n, random.choice(VARIANTS))
+		return odd_moves(n, random.choice(VARIANTS) if variants else VARIANTS[0])
 	if n % 4 == 0:
-		return multiple_of_4_moves(n)
-	return strachey_moves(n)
+		return multiple_of_4_moves(n, variants)
+	return strachey_moves(n, variants)
 
 
 def odd_moves(n: int, variant: dict[str, int]) -> Iterator[tuple[int, int, int]]:
@@ -257,25 +261,27 @@ def odd_moves(n: int, variant: dict[str, int]) -> Iterator[tuple[int, int, int]]
 		yield number, row, col
 
 
-def multiple_of_4_moves(n: int) -> Iterator[tuple[int, int, int]]:
+def multiple_of_4_moves(n: int, variants: bool = True) -> Iterator[tuple[int, int, int]]:
 	"""A simple way to fill a square whose size is a multiple of 4, in two passes. The marked cells are the ones on
 	the diagonals of each 4 x 4 block. First go forward through the cells in reading order, counting 1 to n², and
 	put the count in each marked cell. Then come back the other way, from the bottom right, counting 1 to n² again,
 	and put the count in each cell that isn't marked. (So a cell that's k-th in reading order ends up with k if it's
 	marked, and n² + 1 - k if not.) That's for the first pass starting at the top left and going along the rows;
 	it can start at any corner and go along the rows or down the columns, chosen at random, which gives the 8
-	rotations and reflections of the square."""
+	rotations and reflections of the square. With variants False, it always starts at the top left along the rows."""
 	def marked(row: int, col: int) -> bool:
 		return (row % 4 in (1, 2)) == (col % 4 in (1, 2))
 	# The order the first pass visits the cells in. Choosing whether the rows go down or up, whether the columns go
 	# right or left, and whether to go along the rows or down the columns gives the 8 rotations and reflections.
+	def coin_toss() -> bool:
+		return variants and random.choice((False, True))
 	rows = list(range(n))
 	cols = list(range(n))
-	if random.choice((False, True)):
+	if coin_toss():
 		rows.reverse()
-	if random.choice((False, True)):
+	if coin_toss():
 		cols.reverse()
-	if random.choice((False, True)):
+	if coin_toss():
 		order = [(row, col) for col in cols for row in rows]     # down each column in turn
 	else:
 		order = [(row, col) for row in rows for col in cols]     # along each row in turn
@@ -287,17 +293,18 @@ def multiple_of_4_moves(n: int) -> Iterator[tuple[int, int, int]]:
 			yield count, row, col
 
 
-def strachey_moves(n: int) -> Iterator[tuple[int, int, int]]:
+def strachey_moves(n: int, variants: bool = True) -> Iterator[tuple[int, int, int]]:
 	"""Strachey's method, for an even size that isn't a multiple of 4 (n = 4k + 2), in two stages.
 	First, each quarter of the board is filled as an odd-sized magic square, all following the same variant of the
 	pattern: the top-left quarter with 1 to h² (h being half of n), then the bottom-right, top-right and
 	bottom-left quarters with the next h² numbers each, so the numbers go in in order.
 	Then some numbers are swapped with the one directly below them in the bottom half: in the leftmost k columns
 	(except that in the middle row of the top-left quarter, the swapped cells are moved one column to the right),
-	and in the rightmost k - 1 columns. Each cell that changes comes up again with its new number."""
+	and in the rightmost k - 1 columns. Each cell that changes comes up again with its new number.
+	With variants False, the quarters always follow the standard pattern."""
 	h = n // 2
 	k = (n - 2) // 4
-	quarter = list(odd_moves(h, random.choice(VARIANTS)))   # worked out in full first, so a NoValidMove comes before any number
+	quarter = list(odd_moves(h, random.choice(VARIANTS) if variants else VARIANTS[0]))   # worked out in full first, so a NoValidMove comes before any number
 	grid = [[0] * n for _ in range(n)]
 	for i, (top, left) in enumerate(((0, 0), (h, h), (0, h), (h, 0))):
 		for number, row, col in quarter:
@@ -389,7 +396,7 @@ class FillWindow:
 		self.layout = layout
 		self.values = [[0] * n for _ in range(n)]
 		self.items: dict[tuple[int, int], int] = {}   # the canvas text showing each filled cell's number
-		self.moves = magic_moves(n)
+		self.moves = magic_moves(n, app.variants)
 		self.job: str | None = None                      # the pending timer for placing the next number
 
 		root = app.root
@@ -458,18 +465,23 @@ class FillWindow:
 		self.job = self.win.after(self.delay_ms, self.step)
 
 	def finish(self) -> None:
-		"""All the numbers are in: check that every row, column and main diagonal adds up to the same number."""
+		"""All the numbers are in: check that every row, column and main diagonal adds up to the same number. (The
+		success message is left out if the program was started with "nomessages".)"""
 		total = magic_sum(self.values)
 		if total is None:
 			messagebox.showerror(APP_TITLE, "Something went wrong! Not all of the rows, columns and main diagonals "
 			                     "add up to the same number!", parent=self.win)
-		else:
+		elif self.app.success_message:
 			messagebox.showinfo(APP_TITLE, "Success: all rows, columns and diagonals add up to the same number, "
 			                    f"{total}.", parent=self.win)
 
 
 class App:
-	def __init__(self) -> None:
+	def __init__(self, success_message: bool = True, variants: bool = True) -> None:
+		"""success_message: say so when a square comes out right (other messages are always given).
+		variants: pick a random rotation or reflection of each method, rather than always the standard version."""
+		self.success_message = success_message
+		self.variants = variants
 		self.root = root = tk.Tk()
 		root.title(APP_TITLE)
 		root.resizable(False, False)
@@ -630,8 +642,29 @@ class App:
 		win.deiconify()
 
 
+COMMAND_WORDS = ("nomessages", "novariants")
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+	"""Read the words on the command line (sys.argv if argv isn't given). Either or both of COMMAND_WORDS, in any
+	order, in any mix of upper and lower case. Anything else stops the program with a message saying what's allowed."""
+	parser = argparse.ArgumentParser(
+		description="Show a magic square being filled in, number by number.",
+		formatter_class=argparse.RawDescriptionHelpFormatter,   # keep the line breaks in the epilog as written
+		epilog="nomessages: don't say so when a square comes out right (other messages are still shown)\n"
+		       "novariants: always use the standard version of each method, not a random rotation or reflection")
+	parser.add_argument("words", nargs="*", type=str.lower, metavar="nomessages|novariants")
+	args = parser.parse_args(argv)
+	# checked here rather than with argparse's choices, which (in Python 3.11 at least) also rejects having no words
+	for word in args.words:
+		if word not in COMMAND_WORDS:
+			parser.error(f"unknown word {word!r} (it can be {' or '.join(COMMAND_WORDS)}, in any order)")
+	return args
+
+
 def main() -> None:
-	App().run()
+	words = parse_args().words
+	App(success_message="nomessages" not in words, variants="novariants" not in words).run()
 
 
 if __name__ == "__main__":
