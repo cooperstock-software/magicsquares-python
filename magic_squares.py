@@ -50,51 +50,21 @@ TITLE_ALLOWANCE = 90 if sys.platform == "win32" else 150
 
 SIZES = list(range(3, 20))           # 3 to 19 rows and columns (there's no 2 x 2 magic square)
 DELAYS = list(range(0, 11))          # 0 to 10 tenths of a second between numbers
-DEFAULT_SIZE = 4
+DEFAULT_SIZE = 5
 DEFAULT_DELAY = 1
 
 NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
                 "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
                 "nineteen", "twenty"]
 
-VARIANTS = [
-		# These are the different ways the program can fill in an odd-numbered size square, all following the 
-		# same basic rules. 
-		# In startRow and startCol, 0 means the first row or column (it's 0-based!), 1 means the
-		# middle one (N // 2), 2 means the last one (N - 1). All other values mean themselves.
+class OddSizeOptions(NamedTuple):
+	startRow: int
+	startCol: int
+	moveRow: int
+	moveCol: int
+	blockedMoveRow: int
+	blockedMoveCol: int
 
-		# start at top row centre, standard move is up and right
-		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": 1,
-		  "blockedMoveRow": 1, "blockedMoveCol": 0 },
-
-		# start at top row centre, standard move is up and left
-		{ "startRow": 0, "startCol": 1, "moveRow": -1, "moveCol": -1, 
-		  "blockedMoveRow": 1, "blockedMoveCol": 0},
-
-		# start at right column, centre row, standard move is down and right
-		{ "startRow": 1, "startCol": 2, "moveRow": 1, "moveCol": 1, 
-	  	  "blockedMoveRow": 0, "blockedMoveCol": -1},
-
-		# start at right column, centre row, standard move is up and right
-		{ "startRow": 1, "startCol": 2, "moveRow": -1, "moveCol": 1, 
-		  "blockedMoveRow": 0, "blockedMoveCol": -1},
-
-		# start at bottom row, center column, standard move is down and left
-		{ "startRow": 2, "startCol": 1, "moveRow": 1, "moveCol": -1, 
-		  "blockedMoveRow": -1, "blockedMoveCol": 0},
-
-		# start at bottom row, center column, standard move is down and right
-		{ "startRow": 2, "startCol": 1, "moveRow": 1, "moveCol": 1, 
-		  "blockedMoveRow": -1, "blockedMoveCol": 0},
-
-		# start at left column, centre row, standard move is up and left
-		{ "startRow": 1, "startCol": 0, "moveRow": -1, "moveCol": -1, 
-		  "blockedMoveRow": 0, "blockedMoveCol": 1},
-
-		# start at left column, centre row, standard move is down and left
-		{ "startRow": 1, "startCol": 0, "moveRow": 1, "moveCol": -1, 
-		  "blockedMoveRow": 0, "blockedMoveCol": 1}
-	]
 HELP_INTRO = [
 	"This program displays the creation of magic squares, using simple standard algorithms. "
 	"A magic square is an N × N board, with each square filled in with one of the numbers 1 to N², with each "
@@ -122,6 +92,9 @@ HELP_BULLETS = [
 	"one cell and place the next number.",
 ]
 HELP_OUTRO = [
+	"Following these rules, the move down always comes straight after a multiple of N: after N, 2N, 3N and so on, "
+	"the next number goes directly below, and every other number makes the general move. So the program uses that "
+	"shortcut, rather than checking for edges, corners and filled cells.",
 	"When N is a multiple of 4, the program uses a different method, in two passes. Picture the board split into "
 	"4 × 4 blocks, and in each block, mark the cells on its two diagonals. First it goes forward through the board, "
 	"left to right along each row starting at the top, counting the cells from 1 to N², and puts the count in each "
@@ -217,16 +190,17 @@ class NoValidMove(Exception):
 		self.number = number
 
 
-def next_position(grid: list[list[int]], variant: dict[str, int], row: int, col: int) -> tuple[int, int] | None:
-	"""Where the next number goes, following the rules in the help text, when the last one was put at row, col
-	(rows and columns number from 0, and grid holds 0 in each square not filled yet). None if there's no valid place."""
+def next_position(grid: list[list[int]], options: OddSizeOptions, row: int, col: int, number: int) -> tuple[int, int] | None:
+	"""Where number goes when the one before it was put at row, col (rows and columns number from 0, and grid holds 0
+	in each square not filled yet). None if there's no valid place, which the rules should never lead to.
+	This uses a shortcut that gives the same result as the rules in the help: the blocked move (down, in the
+	standard pattern) comes straight after each multiple of n, and every other number makes the usual move,
+	wrapping round the edges. So there's no need to check for corners or filled cells."""
 	n = len(grid)
-	if (row + variant["moveRow"]) in (-1, n) and (col + variant["moveCol"]) in (-1, n):  # in a corner that you cannot 
-		new_row, new_col = (row + variant["blockedMoveRow"]), (col + variant["blockedMoveCol"])
+	if (number % n == 1): # this is when you always drop down
+		new_row, new_col = (row + options.blockedMoveRow), (col + options.blockedMoveCol)
 	else:
-		new_row, new_col = (row + variant["moveRow"]) % n, (col + variant["moveCol"]) % n     # wrapping round the edges (but not the corner)
-		if grid[new_row][new_col]:
-			new_row, new_col = (row + variant["blockedMoveRow"]), (col + variant["blockedMoveCol"]) # already filled
+		new_row, new_col = (row + options.moveRow) % n, (col + options.moveCol) % n     # wrapping round the edges (but not the corner)
 	if new_row >= n or new_row < 0 or new_col >= n or new_col < 0 or grid[new_row][new_col]:
 		return None
 	return new_row, new_col
@@ -238,22 +212,46 @@ def magic_moves(n: int, variants: bool = True) -> Iterator[tuple[int, int, int]]
 	cells already filled. Raise NoValidMove if the rules run out of valid places before the square is full.
 	With variants False, always use the standard version of each method rather than a random rotation or reflection."""
 	if n % 2 == 1:
-		return odd_moves(n, random.choice(VARIANTS) if variants else VARIANTS[0])
+		options = odd_options(n, variants)
+		return odd_moves(n, options)
 	if n % 4 == 0:
 		return multiple_of_4_moves(n, variants)
 	return strachey_moves(n, variants)
 
+def odd_options(n: int, variants: bool) -> OddSizeOptions:
+	"""Choose one of the 8 different ways the program can fill in an odd-sized square, all following the same basic
+	rules: the standard pattern and its rotations and reflections, picked with three random choices. With variants
+	False, always the standard pattern (start in the centre of the top row, move up and right, and down when
+	blocked)."""
 
-def odd_moves(n: int, variant: dict[str, int]) -> Iterator[tuple[int, int, int]]:
+	# do we start on the 0-th row or column, or the last one?
+	start_at_0 = (not variants) or random.choice((False, True))
+	# do we start in the center of a row, or of a column
+	start_on_row = (not variants) or random.choice((False, True))
+	# do we flip the direction of moves (left or right if starting on a row,
+	#   up or down if starting on a column)
+	flip = variants and random.choice((False, True))
+	return OddSizeOptions(
+		startRow = 
+			(0 if start_at_0 else n - 1) if start_on_row else n // 2, 
+		startCol = 
+			n // 2 if start_on_row else (0 if start_at_0 else n - 1) , 
+		moveRow = 
+			(-1 if start_at_0 else 1) if start_on_row else (-1 if flip else 1), 
+		moveCol =
+			(-1 if flip else 1) if start_on_row else (-1 if start_at_0 else 1), 
+		blockedMoveRow = (1 if start_at_0 else -1) if start_on_row else 0, 
+		blockedMoveCol = 0 if start_on_row else (1 if start_at_0 else -1)
+		)
+
+def odd_moves(n: int, options: OddSizeOptions) -> Iterator[tuple[int, int, int]]:
 	"""Fill an odd-sized square with the numbers 1 to n squared, in order, following one variant of the pattern."""
 	grid = [[0] * n for _ in range(n)]
-	row = (variant["startRow"] if variant["startRow"] == 0 else
-		n // 2 if variant["startRow"] == 1 else n - 1)
-	col = (variant["startCol"] if variant["startCol"] == 0 else
-		n // 2 if variant["startCol"] == 1 else n - 1)
+	row = options.startRow
+	col = options.startCol
 	for number in range(1, n * n + 1):
 		if number > 1:
-			place = next_position(grid, variant, row, col)
+			place = next_position(grid, options, row, col, number)
 			if place is None:
 				raise NoValidMove(number)
 			row, col = place
@@ -304,7 +302,7 @@ def strachey_moves(n: int, variants: bool = True) -> Iterator[tuple[int, int, in
 	With variants False, the quarters always follow the standard pattern."""
 	h = n // 2
 	k = (n - 2) // 4
-	quarter = list(odd_moves(h, random.choice(VARIANTS) if variants else VARIANTS[0]))   # worked out in full first, so a NoValidMove comes before any number
+	quarter = list(odd_moves(h, odd_options(h, variants)))   # worked out in full first, so a NoValidMove comes before any number
 	grid = [[0] * n for _ in range(n)]
 	for i, (top, left) in enumerate(((0, 0), (h, h), (0, h), (h, 0))):
 		for number, row, col in quarter:
